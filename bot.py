@@ -187,8 +187,6 @@ def pivots(x, n, high=True):
         if y[c] >= y[c - n:c].max() and y[c] > y[c + 1:i + 1].max():
             out[i] = x[c]
     return out
-
-
 def analyse(df, p, crypto):
     o, h, l, c, v = (df[k].to_numpy() for k in ("open", "high", "low", "close", "volume"))
     n = len(c)
@@ -264,3 +262,151 @@ def analyse(df, p, crypto):
                 if (c[i] > lv) if upper else (c[i] < lv):
                     levels.pop(j)
                 elif abs(lv - c[i]) < SR_DIST * atr[i]:
+                    clear = False
+            if not np.isnan(piv[i]):
+                levels.append(piv[i])
+                del levels[:-30]
+            res[key][i] = clear
+
+    times = (df.index - pd.Timestamp("1970-01-01", tz="UTC")) // pd.Timedelta(seconds=1)
+    hour = df.index.tz_convert("Africa/Lagos").hour
+    res.update(o=o, h=h, l=l, c=c, atr=atr, e50=e50, adx=adx, tline=tline, tdir=tdir, hdir=hdir,
+               lockdir=lockdir, delta=delta, vol_ok=vol_ok, has_volume=has_volume, ms=ms,
+               pb=ema(c, 20), time=times.to_numpy(), in_sess=np.asarray((hour >= 9) & (hour < 18)))
+    return res
+
+
+# ---------- trade engine ----------
+def fmt(x, symbol):
+    digits = 2 if x > 500 else 3 if x > 20 else 5
+    return f"{x:.{digits}f}"
+
+
+def lot_text(symbol, entry, risk):
+    base, quote = symbol.split("/")
+    fx = 1.0 if quote == "USD" else (1.0 / entry if base == "USD" else None)
+    if fx is None and quote == "JPY":
+        try:
+            jpy = yf.Ticker("USDJPY=X").fast_info.get("lastPrice")
+            if jpy:
+                fx = 1.0 / float(jpy)
+        except Exception:
+            pass
+    if fx is None:
+        return "calculate manually"
+    contract = 100.0 if base == "XAU" else 1.0 if is_crypto(symbol) else 100000.0
+    lots = np.floor(BALANCE * RISK_PCT / 100 / (risk * contract * fx) * 100) / 100
+    return "Below 0.01, skip" if lots < 0.01 else f"{lots:.2f}"
+
+
+def close_trade(s, price, symbol):
+    cost = get_cost(symbol)
+    result = s["banked"] + (1 - s["hits"] / 3) * s["pos"] * (price - s["entry"]) / s["risk"] - cost / s["risk"]
+    s["net_r"] += result
+    s["trades"] += 1
+    s["wins"] += int(result > 0)
+    s["pos"] = 0
+
+
+def step(s, a, i, symbol, p):
+    """Process one closed candle. Returns a list of message blocks."""
+    ev = []
+    t, o, h, l, c, atr = int(a["time"][i]), a["o"][i], a["h"][i], a["l"][i], a["c"][i], a["atr"][i]
+    tdir = int(a["tdir"][i])
+    changed = tdir != a["tdir"][i - 1]
+    crypto = is_crypto(symbol)
+
+    if s["pos"] and t > s["entry_time"]:
+        pos = s["pos"]
+        if (l <= s["sl"]) if pos == 1 else (h >= s["sl"]):
+            ev.append("🛡 Protected stop hit. Trade closed" if s["hits"] else "❌ Stop loss hit")
+            close_trade(s, s["sl"], symbol)
+            if not s["re_used"] and tdir == pos:
+                s["armed"], s["arm_time"] = pos, t
+        else:
+            best = h if pos == 1 else l
+            if s["hits"] == 0 and pos * (best - s["tp1"]) >= 0:
+                s["hits"], s["banked"] = 1, s["banked"] + RR[0] / 3
+                s["sl"] = s["entry"]
+                ev.append("✅ TP1 hit. Close 1/3 and move SL to entry")
+            if s["hits"] == 1 and pos * (best - s["tp2"]) >= 0:
+                s["hits"], s["banked"] = 2, s["banked"] + RR[1] / 3
+                ev.append("✅ TP2 hit. Close another 1/3")
+            if s["hits"] == 2 and pos * (best - s["tp3"]) >= 0:
+                s["banked"] += RR[2] / 3
+                result = s["banked"] - get_cost(symbol) / s["risk"]
+                s["net_r"] += result
+                s["trades"] += 1
+                s["wins"] += int(result > 0)
+                s["pos"], s["hits"] = 0, 3
+                ev.append("🏆 TP3 hit. Close the rest")
+
+    if s["pos"] and s["hits"] >= 2:
+        pos = s["pos"]
+        cand = c - pos * TRAIL * atr
+        cand = min(max(cand, s["tp1"]), c) if pos == 1 else max(min(cand, s["tp1"]), c)
+        new_sl = max(s["sl"], cand) if pos == 1 else min(s["sl"], cand)
+        if fmt(new_sl, symbol) != fmt(s["sl"], symbol):
+            ev.append(f"📈 Move SL to {fmt(new_sl, symbol)}")
+        s["sl"] = float(new_sl)
+
+    if changed:
+        s["re_used"], s["armed"] = False, 0
+    if MODE == "Trend flip" and s["pos"] and changed and tdir == -s["pos"]:
+        close_trade(s, c, symbol)
+        ev.append("🔄 Trend flipped. Close the open trade")
+    if s["last_sig"] and changed and tdir == -s["last_sig"]:
+        s["last_sig"] = 0
+
+    gap = not crypto and t - a["time"][i - 1] > p["sec"] + 1800
+    since = int(np.sum((a["time"][:i + 1] > s["entry_time"]))) if s["entry_time"] else 10**9
+    ready = (a["adx"][i] >= ADX_MIN and abs(c - a["e50"][i]) <= MAX_DIST * atr
+             and h - l <= a["atr"][i - 1] * HUGE and (crypto or a["in_sess"][i])
+             and not gap and i > 50 and since > p["cooldown"])
+    has_vol = a["has_volume"]
+    min_score = p["min_score"] if has_vol else p["min_score"] - 1
+    score_l = sum(map(bool, (a["hdir"][i] == 1, a["ms"][i] == 1, c > a["e50"][i], a["delta"][i] > 0,
+                             a["vol_ok"][i], a["dbl_bot"][i])))
+    score_s = sum(map(bool, (a["hdir"][i] == -1, a["ms"][i] == -1, c < a["e50"][i], a["delta"][i] < 0,
+                             a["vol_ok"][i], a["dbl_top"][i])))
+    allow_l = a["room_up"][i] and a["lockdir"][i] == 1
+    allow_s = a["room_dn"][i] and a["lockdir"][i] == -1
+
+    use_flip, use_sweep = MODE != "Liquidity sweep", MODE != "Trend flip"
+    raw_l = (use_flip and tdir == 1) or (use_sweep and a["sweep_l"][i])
+    raw_s = (use_flip and tdir == -1) or (use_sweep and a["sweep_h"][i])
+    sig_l = ready and raw_l and not raw_s and score_l >= min_score and allow_l and s["last_sig"] != 1
+    sig_s = ready and raw_s and not raw_l and score_s >= min_score and allow_s and s["last_sig"] != -1
+
+    can_re = ready and not s["pos"] and s["armed"] and tdir == s["armed"] and t > s["arm_time"]
+    re_l = can_re and s["armed"] == 1 and l <= a["pb"][i] < c and c > o and score_l >= min_score and allow_l
+    re_s = can_re and s["armed"] == -1 and h >= a["pb"][i] > c and c < o and score_s >= min_score and allow_s
+
+    want = 1 if sig_l else -1 if sig_s else 1 if re_l else -1 if re_s else 0
+    if not want:
+        return ev
+    stop_ref = a["tline"][i]
+    if use_sweep and want == 1 and a["sweep_l"][i]:
+        stop_ref = l - SL_BUF * atr
+    if use_sweep and want == -1 and a["sweep_h"][i]:
+        stop_ref = h + SL_BUF * atr
+    if want * (c - stop_ref) > MAX_RISK * atr or want == s["pos"]:
+        return ev
+
+    if s["pos"]:
+        ev.append("🔄 Opposite signal. Close the open trade")
+        close_trade(s, c, symbol)
+    is_re = not sig_l and not sig_s
+    risk = float(max(want * (c - stop_ref), MIN_RISK * atr))
+    s.update(pos=want, entry=float(c), risk=risk, sl=float(c - want * risk), hits=0, banked=0.0,
+             tp1=float(c + want * risk * RR[0]), tp2=float(c + want * risk * RR[1]),
+             tp3=float(c + want * risk * RR[2]), entry_time=t, armed=0, last_sig=want,
+             re_used=s["re_used"] or is_re)
+
+    side = "🟢 BUY" if want == 1 else "🔴 SELL"
+    score = score_l if want == 1 else score_s
+    ev.append("\n".join([
+        f"{side}{' (re-entry)' if is_re else ''}  Score {score}/{6 if has_vol else 5}",
+        f"Entry: {fmt(c, symbol)}",
+        f"SL: {fmt(s['sl'], symbol)}",
+        f"TP1: {fmt(s['tp1'], symbol)}",
