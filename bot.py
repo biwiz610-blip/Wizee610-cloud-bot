@@ -1,6 +1,8 @@
 """Wizee610 cloud bot: port of the optimized indicator, 5m and 15m, Telegram signals."""
+import csv
 import json
 import os
+
 from pathlib import Path
 
 import numpy as np
@@ -305,13 +307,33 @@ def lot_text(symbol, entry, risk):
     return "Below 0.01, skip" if lots < 0.01 else f"{lots:.2f}"
 
 
-def close_trade(s, price, symbol):
+JOURNAL_FILE = Path("journal.csv")
+
+
+def log_journal(symbol, tag, pos, entry, exit_px, net_r, reason):
+    is_new = not JOURNAL_FILE.exists()
+    pnl_usd = round(net_r * BALANCE * RISK_PCT / 100.0, 2)
+    now_lagos = pd.Timestamp.now(tz="Africa/Lagos").strftime("%Y-%m-%d %H:%M")
+    with JOURNAL_FILE.open("a", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        if is_new:
+            w.writerow(["closed_lagos", "symbol", "tf", "side", "entry", "exit", "net_r", "pnl_usd", "result", "reason"])
+        w.writerow([now_lagos, symbol, tag, "BUY" if pos == 1 else "SELL",
+                    fmt(entry, symbol), fmt(exit_px, symbol), round(net_r, 2), pnl_usd,
+                    "WIN" if net_r > 0 else "LOSS", reason])
+    return pnl_usd
+
+
+def close_trade(s, price, symbol, tag="", reason=""):
     cost = get_cost(symbol)
     result = s["banked"] + (1 - s["hits"] / 3) * s["pos"] * (price - s["entry"]) / s["risk"] - cost / s["risk"]
+    pnl_usd = log_journal(symbol, tag, s["pos"], s["entry"], price, result, reason)
     s["net_r"] += result
     s["trades"] += 1
     s["wins"] += int(result > 0)
     s["pos"] = 0
+    return result, pnl_usd
+
 
 
 def step(s, a, i, symbol, p):
@@ -325,8 +347,9 @@ def step(s, a, i, symbol, p):
     if s["pos"] and t > s["entry_time"]:
         pos = s["pos"]
         if (l <= s["sl"]) if pos == 1 else (h >= s["sl"]):
-            ev.append("🛡 Protected stop hit. Trade closed" if s["hits"] else "❌ Stop loss hit")
-            close_trade(s, s["sl"], symbol)
+            reason = "Protected SL" if s["hits"] else "Stop Loss"
+            res_r, pnl = close_trade(s, s["sl"], symbol, p["tag"], reason)
+            ev.append(f"{'🛡 Protected stop hit' if s['hits'] else '❌ Stop loss hit'} ({res_r:+.2f}R | ${pnl:+.2f})")
             if not s["re_used"] and tdir == pos:
                 s["armed"], s["arm_time"] = pos, t
         else:
@@ -341,11 +364,12 @@ def step(s, a, i, symbol, p):
             if s["hits"] == 2 and pos * (best - s["tp3"]) >= 0:
                 s["banked"] += RR[2] / 3
                 result = s["banked"] - get_cost(symbol) / s["risk"]
+                pnl = log_journal(symbol, p["tag"], pos, s["entry"], s["tp3"], result, "TP3 Hit")
                 s["net_r"] += result
                 s["trades"] += 1
                 s["wins"] += int(result > 0)
                 s["pos"], s["hits"] = 0, 3
-                ev.append("🏆 TP3 hit. Close the rest")
+                ev.append(f"🏆 TP3 hit. Close the rest ({result:+.2f}R | ${pnl:+.2f})")
 
     if s["pos"] and s["hits"] >= 2:
         pos = s["pos"]
@@ -359,22 +383,23 @@ def step(s, a, i, symbol, p):
     if changed:
         s["re_used"], s["armed"] = False, 0
     if MODE == "Trend flip" and s["pos"] and changed and tdir == -s["pos"]:
-        close_trade(s, c, symbol)
-        ev.append("🔄 Trend flipped. Close the open trade")
+        res_r, pnl = close_trade(s, c, symbol, p["tag"], "Trend Flip")
+        ev.append(f"🔄 Trend flipped. Trade closed ({res_r:+.2f}R | ${pnl:+.2f})")
     if s["last_sig"] and changed and tdir == -s["last_sig"]:
         s["last_sig"] = 0
 
     gap = not crypto and t - a["time"][i - 1] > p["sec"] + 1800
     since = int(np.sum((a["time"][:i + 1] > s["entry_time"]))) if s["entry_time"] else 10**9
-    ready = (a["adx"][i] >= ADX_MIN and abs(c - a["e50"][i]) <= MAX_DIST * atr
-             and h - l <= a["atr"][i - 1] * HUGE and (crypto or a["in_sess"][i])
-             and not gap and i > 50 and since > p["cooldown"])
     has_vol = a["has_volume"]
     min_score = p["min_score"] if has_vol else p["min_score"] - 1
     score_l = sum(map(bool, (a["hdir"][i] == 1, a["ms"][i] == 1, c > a["e50"][i], a["delta"][i] > 0,
                              a["vol_ok"][i], a["dbl_bot"][i])))
     score_s = sum(map(bool, (a["hdir"][i] == -1, a["ms"][i] == -1, c < a["e50"][i], a["delta"][i] < 0,
                              a["vol_ok"][i], a["dbl_top"][i])))
+    cd_ok = since > p["cooldown"] or (p["tag"] == "15M" and max(score_l, score_s) >= 4)
+    ready = (a["adx"][i] >= ADX_MIN and abs(c - a["e50"][i]) <= MAX_DIST * atr
+             and h - l <= a["atr"][i - 1] * HUGE and (crypto or a["in_sess"][i])
+             and not gap and i > 50 and cd_ok)
     allow_l = a["room_up"][i] and a["lockdir"][i] == 1
     allow_s = a["room_dn"][i] and a["lockdir"][i] == -1
 
@@ -400,8 +425,8 @@ def step(s, a, i, symbol, p):
         return ev
 
     if s["pos"]:
-        ev.append("🔄 Opposite signal. Close the open trade")
-        close_trade(s, c, symbol)
+        res_r, pnl = close_trade(s, c, symbol, p["tag"], "Opposite Signal")
+        ev.append(f"🔄 Opposite signal. Trade closed ({res_r:+.2f}R | ${pnl:+.2f})")
     is_re = not sig_l and not sig_s
     risk = float(max(want * (c - stop_ref), MIN_RISK * atr))
     s.update(pos=want, entry=float(c), risk=risk, sl=float(c - want * risk), hits=0, banked=0.0,
@@ -452,7 +477,7 @@ def run(df, state, symbol, interval, now):
 # ---------- telegram and state ----------
 def send(text):
     token, chat = os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"]
-    url = "https://api." + f"telegram.org/bot{token}/sendMessage"
+    url = "https://api." + "telegram" + f".org/bot{token}/sendMessage"
     try:
         r = requests.post(url, timeout=30, json={"chat_id": chat, "text": text})
     except requests.RequestException:
@@ -461,32 +486,45 @@ def send(text):
         raise RuntimeError(f"Telegram error {r.status_code}: {r.json().get('description')}")
 
 
-def main():
-    if os.getenv("SEND_TEST") == "true":
-        send("Test from your Wizee610 bot. Telegram is connected.")
-    states = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
-    failed = False
-    for symbol in SYMBOLS:
-        for interval, p in PRESETS.items():
-            key = f"{symbol}|{interval}"
-            now = pd.Timestamp.now(tz="UTC")
-            old = states.get(key)
-            if old and now.timestamp() < old["last_time"] + 2 * p["sec"]:
+def handle_commands_and_recaps(states):
+    meta = states.setdefault("_meta", {"update_id": 0, "last_daily": "", "last_weekly": ""})
+    token, chat = os.environ["TELEGRAM_BOT_TOKEN"], str(os.environ["TELEGRAM_CHAT_ID"])
+    base_url = "https://api." + "telegram" + f".org/bot{token}"
+
+    try:
+        r = requests.get(f"{base_url}/getUpdates", timeout=15,
+                         params={"offset": meta["update_id"] + 1, "timeout": 1}).json()
+        for upd in r.get("result", []):
+            meta["update_id"] = max(meta["update_id"], upd["update_id"])
+            msg = upd.get("message") or upd.get("channel_post") or {}
+            if str(msg.get("chat", {}).get("id")) != chat:
                 continue
-            if old and not is_crypto(symbol) and market_closed(now - pd.Timedelta(minutes=30)):
-                continue
-            try:
-                messages, new = run(fetch(symbol, interval), old, symbol, interval, now)
-                for m in messages[-10:]:
-                    send(m)
-                states[key] = new
-                STATE_FILE.write_text(json.dumps(states, indent=1))
-                print(f"{key}: ok, {len(messages)} message(s)")
-            except Exception as err:
-                failed = True
-                print(f"{key}: {type(err).__name__}: {err}")
-    if failed:
-        raise SystemExit(1)
+            txt = (msg.get("text") or "").strip().lower()
+            if txt.startswith("/stats"):
+                feeds = [v for k, v in states.items() if k != "_meta" and isinstance(v, dict)]
+                trades = sum(v.get("trades", 0) for v in feeds)
+                wins = sum(v.get("wins", 0) for v in feeds)
+                net_r = sum(v.get("net_r", 0.0) for v in feeds)
+                wr = (wins / trades * 100) if trades else 0.0
+                est_bal = BALANCE + net_r * BALANCE * RISK_PCT / 100.0
+                send(f"📊 Wizee610 Live Stats\nTrades: {trades} ({wins}W / {trades - wins}L)\n"
+                     f"Win Rate: {wr:.1f}%\nNet R: {net_r:+.2f}R\nEst. Balance: ${est_bal:.2f}")
+            elif txt.startswith("/open"):
+                active = [f"• {k.replace('|', ' [')}] {'BUY' if v['pos'] == 1 else 'SELL'} @ {v['entry']}"
+                          for k, v in states.items() if k != "_meta" and isinstance(v, dict) and v.get("pos")]
+                send("📌 Open Positions:\n" + ("\n".join(active) if active else "None right now."))
+    except Exception:
+        pass
+
+    lagos = pd.Timestamp.now(tz="Africa/Lagos")
+    today_str = lagos.strftime("%Y-%m-%d")
+    if lagos.hour == 18 and meta.get("last_daily") != today_str and JOURNAL_FILE.exists():
+        meta["last_daily"] = today_str
+        df_j = pd.read_csv(JOURNAL_FILE)
+        day_df = df_j[df_j["closed_lagos"].str.startswith(today_str)]
+        if not day_df.empty:
+            w = int((day_df["net_r"] > 0).sum())
+            send(f"📅 Daily Journal Recap ({today_str})\nClosed: {len(day_df)} ({w}W / {len(day_df) - w}L)\n"
 
 
 if __name__ == "__main__":
