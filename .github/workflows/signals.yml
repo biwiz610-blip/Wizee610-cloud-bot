@@ -34,17 +34,17 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           SEND_TEST: ${{ inputs.send_test }}
-          SYMBOLS: "XAU/USD"      # up to two, e.g. "XAU/USD,EUR/USD"
+          SYMBOLS: "XAU/USD,BTC/USD,EUR/USD,GBP/USD,USD/JPY,USD/CHF,AUD/USD,USD/CAD,NZD/USD,GBP/JPY"
           MODE: "Trend flip"
-          BALANCE: "1000"
-          RISK_PCT: "1.0"
-          COST: "0"               # spread in price units, e.g. gold "0.25", EURUSD "0.0001"
+          BALANCE: "700"
+          RISK_PCT: "2.0"
+          COST: "XAU/USD:0.25,BTC/USD:15.0,EUR/USD:0.0001,GBP/USD:0.00015,USD/JPY:0.015,USD/CHF:0.00015,AUD/USD:0.00015,USD/CAD:0.00015,NZD/USD:0.0002,GBP/JPY:0.025"
       - name: Save trade state
         if: always()
         run: |
           [ -f state.json ] || exit 0
           git config user.name "wizee610-bot"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@https://github.com"
           git add state.json
           git diff --cached --quiet && exit 0
           git commit -m "Update trade state [skip ci]"
