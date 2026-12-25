@@ -525,6 +525,46 @@ def handle_commands_and_recaps(states):
         if not day_df.empty:
             w = int((day_df["net_r"] > 0).sum())
             send(f"📅 Daily Journal Recap ({today_str})\nClosed: {len(day_df)} ({w}W / {len(day_df) - w}L)\n"
+                 f"Net R: {day_df['net_r'].sum():+.2f}R | P&L: ${day_df['pnl_usd'].sum():+.2f}")
+        if lagos.weekday() == 4 and meta.get("last_weekly") != today_str:
+            meta["last_weekly"] = today_str
+            week_df = df_j.tail(50)
+            w = int((week_df["net_r"] > 0).sum())
+            send(f"🗓 Weekly Recap\nRecent Closed: {len(week_df)} ({w}W / {len(week_df) - w}L)\n"
+                 f"Net R: {week_df['net_r'].sum():+.2f}R | P&L: ${week_df['pnl_usd'].sum():+.2f}")
+
+
+def main():
+    if os.getenv("SEND_TEST") == "true":
+        send("Test from your Wizee610 bot. Telegram is connected.")
+    states = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
+    failed = False
+    for symbol in SYMBOLS:
+        for interval, p in PRESETS.items():
+            key = f"{symbol}|{interval}"
+            if key == "_meta":
+                continue
+            now = pd.Timestamp.now(tz="UTC")
+            old = states.get(key)
+            if old and now.timestamp() < old["last_time"] + 2 * p["sec"]:
+                continue
+            if old and not is_crypto(symbol) and market_closed(now - pd.Timedelta(minutes=30)):
+                continue
+            try:
+                messages, new = run(fetch(symbol, interval), old, symbol, interval, now)
+                for m in messages[-10:]:
+                    send(m)
+                states[key] = new
+                STATE_FILE.write_text(json.dumps(states, indent=1))
+                print(f"{key}: ok, {len(messages)} message(s)")
+            except Exception as err:
+                failed = True
+                print(f"{key}: {type(err).__name__}: {err}")
+    handle_commands_and_recaps(states)
+    STATE_FILE.write_text(json.dumps(states, indent=1))
+    if failed:
+        raise SystemExit(1)
+
 
 
 if __name__ == "__main__":
