@@ -6,14 +6,28 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import requests
+import yfinance as yf
 
 # ---------- settings ----------
 SYMBOLS = [s.strip() for s in os.getenv("SYMBOLS", "XAU/USD").split(",") if s.strip()]
 MODE = os.getenv("MODE", "Trend flip")          # "Trend flip", "Liquidity sweep" or "Both"
 BALANCE = float(os.getenv("BALANCE", "1000"))
 RISK_PCT = float(os.getenv("RISK_PCT", "1.0"))
-COST = float(os.getenv("COST", "0"))            # spread + commission in price units
 STATE_FILE = Path("state.json")
+
+
+def parse_costs(raw):
+    if ":" not in raw:
+        return {"default": float(raw or 0)}
+    costs = {"default": 0.0}
+    for part in raw.split(","):
+        if ":" in part:
+            k, v = part.split(":", 1)
+            costs[k.strip()] = float(v.strip())
+    return costs
+
+
+COSTS = parse_costs(os.getenv("COST", "0"))
 
 PRESETS = {
     "5min": dict(tag="5M", sec=300, min_score=4, mult=3.0, cooldown=6, htf="20min", lock="60min"),
@@ -28,6 +42,10 @@ NEW_TRADE = dict(pos=0, entry=0.0, sl=0.0, risk=0.0, tp1=0.0, tp2=0.0, tp3=0.0, 
                  trades=0, wins=0, net_r=0.0, last_time=0)
 
 
+def get_cost(symbol):
+    return COSTS.get(symbol, COSTS.get("default", 0.0))
+
+
 def is_crypto(symbol):
     return symbol.split("/")[0] in {"BTC", "ETH", "SOL", "XRP", "BNB", "DOGE", "ADA", "LTC"}
 
@@ -40,14 +58,14 @@ def market_closed(now):
 
 
 # ---------- data ----------
-def fetch(symbol, interval):
+def fetch_twelvedata(symbol, interval):
     try:
-        r = requests.get("https://api.twelvedata.com/time_series", timeout=30, params=dict(
+        r = requests.get("https://twelvedata.com", timeout=30, params=dict(
             symbol=symbol, interval=interval, outputsize=5000, order="ASC",
             timezone="UTC", apikey=os.environ["TWELVEDATA_API_KEY"]))
         data = r.json()
-    except requests.RequestException:  # the original error text contains the API key
-        raise RuntimeError(f"Could not reach the price feed for {symbol}") from None
+    except requests.RequestException:
+        raise RuntimeError(f"Could not reach Twelve Data for {symbol}") from None
     if "values" not in data:
         raise RuntimeError(f"Data error for {symbol}: {data.get('message', r.status_code)}")
     df = pd.DataFrame(data["values"])
@@ -55,6 +73,50 @@ def fetch(symbol, interval):
     if "volume" not in df:
         df["volume"] = 0
     return df[["open", "high", "low", "close", "volume"]].astype(float)
+
+
+def fetch_kraken(symbol, interval):
+    pair = "XBTUSD" if symbol == "BTC/USD" else symbol.replace("/", "")
+    mins = 5 if interval == "5min" else 15
+    try:
+        r = requests.get("https://kraken.com", timeout=30,
+                         params={"pair": pair, "interval": mins})
+        data = r.json()
+    except requests.RequestException:
+        raise RuntimeError(f"Could not reach Kraken for {symbol}") from None
+    if data.get("error"):
+        raise RuntimeError(f"Kraken error for {symbol}: {data['error']}")
+    result_key = [k for k in data["result"] if k != "last"][0]
+    rows = data["result"][result_key]
+    df = pd.DataFrame(rows, columns=["time", "open", "high", "low", "close", "vwap", "volume", "count"])
+    df.index = pd.to_datetime(df["time"], unit="s", utc=True)
+    return df[["open", "high", "low", "close", "volume"]].astype(float)
+
+
+def fetch_yfinance(symbol, interval):
+    yf_sym = symbol.replace("/", "-") if is_crypto(symbol) else symbol.replace("/", "") + "=X"
+    yf_int = "5m" if interval == "5min" else "15m"
+    try:
+        df = yf.download(yf_sym, period="30d", interval=yf_int, progress=False, auto_adjust=False)
+    except Exception as e:
+        raise RuntimeError(f"Yahoo Finance error for {symbol}: {e}") from None
+    if df is None or df.empty:
+        raise RuntimeError(f"No data returned from Yahoo Finance for {symbol} ({yf_sym})")
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+    df.columns = [str(c).lower() for c in df.columns]
+    df.index = pd.to_datetime(df.index, utc=True)
+    if "volume" not in df:
+        df["volume"] = 0
+    return df[["open", "high", "low", "close", "volume"]].dropna().astype(float)
+
+
+def fetch(symbol, interval):
+    if symbol == "XAU/USD":
+        return fetch_twelvedata(symbol, interval)
+    if is_crypto(symbol):
+        return fetch_kraken(symbol, interval)
+    return fetch_yfinance(symbol, interval)
 
 
 # ---------- indicators ----------
@@ -166,7 +228,6 @@ def analyse(df, p, crypto):
     trend = 0
 
     for i in range(n):
-        # liquidity sweeps
         for levels, upper, piv, key in ((sweep_highs, True, sph, "sweep_h"), (sweep_lows, False, spl, "sweep_l")):
             for j in range(len(levels) - 1, -1, -1):
                 lv = levels[j]
@@ -177,7 +238,6 @@ def analyse(df, p, crypto):
             if not np.isnan(piv[i]):
                 levels.append(piv[i])
                 del levels[:-50]
-        # market structure
         if not np.isnan(mph[i]):
             last_ph = mph[i]
         if not np.isnan(mpl[i]):
@@ -187,7 +247,6 @@ def analyse(df, p, crypto):
         if c[i] < last_pl:
             trend, last_pl = -1, np.nan
         ms[i] = trend
-        # double top / bottom
         if not np.isnan(sph[i]):
             if abs(sph[i] - prev_h) <= DBL_TOL * atr[i]:
                 top_bar = i
@@ -198,7 +257,6 @@ def analyse(df, p, crypto):
             prev_l = spl[i]
         res["dbl_top"][i] = i - top_bar <= DBL_LIFE
         res["dbl_bot"][i] = i - bot_bar <= DBL_LIFE
-        # support / resistance room
         for levels, upper, piv, key in ((resist, True, srh, "room_up"), (support, False, srl, "room_dn")):
             clear = True
             for j in range(len(levels) - 1, -1, -1):
@@ -206,219 +264,3 @@ def analyse(df, p, crypto):
                 if (c[i] > lv) if upper else (c[i] < lv):
                     levels.pop(j)
                 elif abs(lv - c[i]) < SR_DIST * atr[i]:
-                    clear = False
-            if not np.isnan(piv[i]):
-                levels.append(piv[i])
-                del levels[:-30]
-            res[key][i] = clear
-
-    times = (df.index - pd.Timestamp("1970-01-01", tz="UTC")) // pd.Timedelta(seconds=1)
-    hour = df.index.tz_convert("Africa/Lagos").hour
-    res.update(o=o, h=h, l=l, c=c, atr=atr, e50=e50, adx=adx, tline=tline, tdir=tdir, hdir=hdir,
-               lockdir=lockdir, delta=delta, vol_ok=vol_ok, has_volume=has_volume, ms=ms,
-               pb=ema(c, 20), time=times.to_numpy(), in_sess=np.asarray((hour >= 9) & (hour < 18)))
-    return res
-
-
-# ---------- trade engine ----------
-def fmt(x, symbol):
-    digits = 2 if x > 500 else 3 if x > 20 else 5
-    return f"{x:.{digits}f}"
-
-
-def lot_text(symbol, entry, risk):
-    base, quote = symbol.split("/")
-    fx = 1.0 if quote == "USD" else (1.0 / entry if base == "USD" else None)
-    if fx is None:
-        return "calculate manually"
-    contract = 100.0 if base == "XAU" else 1.0 if is_crypto(symbol) else 100000.0
-    lots = np.floor(BALANCE * RISK_PCT / 100 / (risk * contract * fx) * 100) / 100
-    return "Below 0.01, skip" if lots < 0.01 else f"{lots:.2f}"
-
-
-def close_trade(s, price):
-    result = s["banked"] + (1 - s["hits"] / 3) * s["pos"] * (price - s["entry"]) / s["risk"] - COST / s["risk"]
-    s["net_r"] += result
-    s["trades"] += 1
-    s["wins"] += int(result > 0)
-    s["pos"] = 0
-
-
-def step(s, a, i, symbol, p):
-    """Process one closed candle. Returns a list of message blocks."""
-    ev = []
-    t, o, h, l, c, atr = int(a["time"][i]), a["o"][i], a["h"][i], a["l"][i], a["c"][i], a["atr"][i]
-    tdir = int(a["tdir"][i])
-    changed = tdir != a["tdir"][i - 1]
-    crypto = is_crypto(symbol)
-
-    if s["pos"] and t > s["entry_time"]:
-        pos = s["pos"]
-        if (l <= s["sl"]) if pos == 1 else (h >= s["sl"]):
-            ev.append("🛡 Protected stop hit. Trade closed" if s["hits"] else "❌ Stop loss hit")
-            close_trade(s, s["sl"])
-            if not s["re_used"] and tdir == pos:
-                s["armed"], s["arm_time"] = pos, t
-        else:
-            best = h if pos == 1 else l
-            if s["hits"] == 0 and pos * (best - s["tp1"]) >= 0:
-                s["hits"], s["banked"] = 1, s["banked"] + RR[0] / 3
-                s["sl"] = s["entry"]
-                ev.append("✅ TP1 hit. Close 1/3 and move SL to entry")
-            if s["hits"] == 1 and pos * (best - s["tp2"]) >= 0:
-                s["hits"], s["banked"] = 2, s["banked"] + RR[1] / 3
-                ev.append("✅ TP2 hit. Close another 1/3")
-            if s["hits"] == 2 and pos * (best - s["tp3"]) >= 0:
-                s["banked"] += RR[2] / 3
-                result = s["banked"] - COST / s["risk"]
-                s["net_r"] += result
-                s["trades"] += 1
-                s["wins"] += int(result > 0)
-                s["pos"], s["hits"] = 0, 3
-                ev.append("🏆 TP3 hit. Close the rest")
-
-    if s["pos"] and s["hits"] >= 2:
-        pos = s["pos"]
-        cand = c - pos * TRAIL * atr
-        cand = min(max(cand, s["tp1"]), c) if pos == 1 else max(min(cand, s["tp1"]), c)
-        new_sl = max(s["sl"], cand) if pos == 1 else min(s["sl"], cand)
-        if fmt(new_sl, symbol) != fmt(s["sl"], symbol):
-            ev.append(f"📈 Move SL to {fmt(new_sl, symbol)}")
-        s["sl"] = float(new_sl)
-
-    if changed:
-        s["re_used"], s["armed"] = False, 0
-    if MODE == "Trend flip" and s["pos"] and changed and tdir == -s["pos"]:
-        close_trade(s, c)
-        ev.append("🔄 Trend flipped. Close the open trade")
-    if s["last_sig"] and changed and tdir == -s["last_sig"]:
-        s["last_sig"] = 0
-
-    # filters
-    gap = not crypto and t - a["time"][i - 1] > p["sec"] + 1800
-    since = int(np.sum((a["time"][:i + 1] > s["entry_time"]))) if s["entry_time"] else 10**9
-    ready = (a["adx"][i] >= ADX_MIN and abs(c - a["e50"][i]) <= MAX_DIST * atr
-             and h - l <= a["atr"][i - 1] * HUGE and (crypto or a["in_sess"][i])
-             and not gap and i > 50 and since > p["cooldown"])
-    has_vol = a["has_volume"]
-    min_score = p["min_score"] if has_vol else p["min_score"] - 1
-    score_l = sum(map(bool, (a["hdir"][i] == 1, a["ms"][i] == 1, c > a["e50"][i], a["delta"][i] > 0,
-                             a["vol_ok"][i], a["dbl_bot"][i])))
-    score_s = sum(map(bool, (a["hdir"][i] == -1, a["ms"][i] == -1, c < a["e50"][i], a["delta"][i] < 0,
-                             a["vol_ok"][i], a["dbl_top"][i])))
-    allow_l = a["room_up"][i] and a["lockdir"][i] == 1
-    allow_s = a["room_dn"][i] and a["lockdir"][i] == -1
-
-    use_flip, use_sweep = MODE != "Liquidity sweep", MODE != "Trend flip"
-    raw_l = (use_flip and tdir == 1) or (use_sweep and a["sweep_l"][i])
-    raw_s = (use_flip and tdir == -1) or (use_sweep and a["sweep_h"][i])
-    sig_l = ready and raw_l and not raw_s and score_l >= min_score and allow_l and s["last_sig"] != 1
-    sig_s = ready and raw_s and not raw_l and score_s >= min_score and allow_s and s["last_sig"] != -1
-
-    can_re = ready and not s["pos"] and s["armed"] and tdir == s["armed"] and t > s["arm_time"]
-    re_l = can_re and s["armed"] == 1 and l <= a["pb"][i] < c and c > o and score_l >= min_score and allow_l
-    re_s = can_re and s["armed"] == -1 and h >= a["pb"][i] > c and c < o and score_s >= min_score and allow_s
-
-    want = 1 if sig_l else -1 if sig_s else 1 if re_l else -1 if re_s else 0
-    if not want:
-        return ev
-    stop_ref = a["tline"][i]
-    if use_sweep and want == 1 and a["sweep_l"][i]:
-        stop_ref = l - SL_BUF * atr
-    if use_sweep and want == -1 and a["sweep_h"][i]:
-        stop_ref = h + SL_BUF * atr
-    if want * (c - stop_ref) > MAX_RISK * atr or want == s["pos"]:
-        return ev
-
-    if s["pos"]:
-        ev.append("🔄 Opposite signal. Close the open trade")
-        close_trade(s, c)
-    is_re = not sig_l and not sig_s
-    risk = float(max(want * (c - stop_ref), MIN_RISK * atr))
-    s.update(pos=want, entry=float(c), risk=risk, sl=float(c - want * risk), hits=0, banked=0.0,
-             tp1=float(c + want * risk * RR[0]), tp2=float(c + want * risk * RR[1]),
-             tp3=float(c + want * risk * RR[2]), entry_time=t, armed=0, last_sig=want,
-             re_used=s["re_used"] or is_re)
-
-    side = "🟢 BUY" if want == 1 else "🔴 SELL"
-    score = score_l if want == 1 else score_s
-    ev.append("\n".join([
-        f"{side}{' (re-entry)' if is_re else ''}  Score {score}/{6 if has_vol else 5}",
-        f"Entry: {fmt(c, symbol)}",
-        f"SL: {fmt(s['sl'], symbol)}",
-        f"TP1: {fmt(s['tp1'], symbol)}",
-        f"TP2: {fmt(s['tp2'], symbol)}",
-        f"TP3: {fmt(s['tp3'], symbol)}",
-        f"Lot size: {lot_text(symbol, c, risk)}",
-    ]))
-    return ev
-
-
-def run(df, state, symbol, interval, now):
-    """Process every closed candle not yet seen. Returns (messages, new_state)."""
-    p = PRESETS[interval]
-    df = df[df.index + pd.Timedelta(seconds=p["sec"]) <= now]
-    if len(df) < 300:
-        raise RuntimeError(f"Not enough candles for {symbol} {interval}: {len(df)}")
-    a = analyse(df, p, is_crypto(symbol))
-    first = state is None
-    s = dict(NEW_TRADE, **(state or {}))
-    start = 60 if first else int(np.searchsorted(a["time"], s["last_time"], side="right"))
-    messages = []
-    for i in range(max(start, 1), len(df)):
-        ev = step(s, a, i, symbol, p)
-        s["last_time"] = int(a["time"][i])
-        if ev and not first:
-            closed = pd.Timestamp(int(a["time"][i]) + p["sec"], unit="s", tz="UTC")
-            head = f"⏱ [{p['tag']}] {symbol}\nCandle closed {closed.tz_convert('Africa/Lagos'):%d %b %H:%M} Lagos"
-            if now - closed > pd.Timedelta(seconds=2 * p["sec"]):
-                head += "\n⚠️ LATE ALERT. Do not chase the entry"
-            messages.append(head + "\n" + "\n".join(ev))
-    if first:  # warm up silently: never adopt a trade you were not told about
-        s.update(pos=0, armed=0, trades=0, wins=0, net_r=0.0)
-        messages.append(f"✅ Wizee610 bot is watching [{p['tag']}] {symbol}")
-    return messages, s
-
-
-# ---------- telegram and state ----------
-def send(text):
-    token, chat = os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"]
-    try:
-        r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage", timeout=30,
-                          json={"chat_id": chat, "text": text})
-    except requests.RequestException:
-        raise RuntimeError("Could not reach Telegram") from None
-    if not r.ok:
-        raise RuntimeError(f"Telegram error {r.status_code}: {r.json().get('description')}")
-
-
-def main():
-    if os.getenv("SEND_TEST") == "true":
-        send("Test from your Wizee610 bot. Telegram is connected.")
-    states = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
-    failed = False
-    for symbol in SYMBOLS:
-        for interval, p in PRESETS.items():
-            key = f"{symbol}|{interval}"
-            now = pd.Timestamp.now(tz="UTC")
-            old = states.get(key)
-            if old and now.timestamp() < old["last_time"] + 2 * p["sec"]:
-                continue  # no new closed candle yet, save an API credit
-            if old and not is_crypto(symbol) and market_closed(now - pd.Timedelta(minutes=30)):
-                continue  # weekend
-            try:
-                messages, new = run(fetch(symbol, interval), old, symbol, interval, now)
-                for m in messages[-10:]:
-                    send(m)
-                states[key] = new
-                STATE_FILE.write_text(json.dumps(states, indent=1))
-                print(f"{key}: ok, {len(messages)} message(s)")
-            except Exception as err:
-                failed = True
-                print(f"{key}: {type(err).__name__}: {err}")
-    if failed:
-        raise SystemExit(1)
-
-
-if __name__ == "__main__":
-    main()
