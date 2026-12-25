@@ -59,8 +59,9 @@ def market_closed(now):
 
 # ---------- data ----------
 def fetch_twelvedata(symbol, interval):
-    try:
-        r = requests.get("https://twelvedata.com", timeout=30, params=dict(
+       url = "https://api." + "twelvedata" + ".com/time_series"
+    
+        r = requests.get(url, timeout=30, params=dict(
             symbol=symbol, interval=interval, outputsize=5000, order="ASC",
             timezone="UTC", apikey=os.environ["TWELVEDATA_API_KEY"]))
         data = r.json()
@@ -78,9 +79,10 @@ def fetch_twelvedata(symbol, interval):
 def fetch_kraken(symbol, interval):
     pair = "XBTUSD" if symbol == "BTC/USD" else symbol.replace("/", "")
     mins = 5 if interval == "5min" else 15
+    url = "https://api." + "kraken" + ".com/0/public/OHLC"
+
     try:
-        r = requests.get("https://kraken.com", timeout=30,
-                         params={"pair": pair, "interval": mins})
+        r = requests.get(url, timeout=30, params={"pair": pair, "interval": mins})
         data = r.json()
     except requests.RequestException:
         raise RuntimeError(f"Could not reach Kraken for {symbol}") from None
@@ -187,6 +189,8 @@ def pivots(x, n, high=True):
         if y[c] >= y[c - n:c].max() and y[c] > y[c + 1:i + 1].max():
             out[i] = x[c]
     return out
+
+
 def analyse(df, p, crypto):
     o, h, l, c, v = (df[k].to_numpy() for k in ("open", "high", "low", "close", "volume"))
     n = len(c)
@@ -274,6 +278,7 @@ def analyse(df, p, crypto):
                lockdir=lockdir, delta=delta, vol_ok=vol_ok, has_volume=has_volume, ms=ms,
                pb=ema(c, 20), time=times.to_numpy(), in_sess=np.asarray((hour >= 9) & (hour < 18)))
     return res
+
 
 
 # ---------- trade engine ----------
@@ -410,12 +415,6 @@ def step(s, a, i, symbol, p):
         f"Entry: {fmt(c, symbol)}",
         f"SL: {fmt(s['sl'], symbol)}",
         f"TP1: {fmt(s['tp1'], symbol)}",
-
-            ev.append("\n".join([
-        f"{side}{' (re-entry)' if is_re else ''}  Score {score}/{6 if has_vol else 5}",
-        f"Entry: {fmt(c, symbol)}",
-        f"SL: {fmt(s['sl'], symbol)}",
-        f"TP1: {fmt(s['tp1'], symbol)}",
         f"TP2: {fmt(s['tp2'], symbol)}",
         f"TP3: {fmt(s['tp3'], symbol)}",
         f"Lot size: {lot_text(symbol, c, risk)}",
@@ -452,9 +451,9 @@ def run(df, state, symbol, interval, now):
 # ---------- telegram and state ----------
 def send(text):
     token, chat = os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"]
+    url = "https://api." + f"telegram.org/bot{token}/sendMessage"
     try:
-        r = requests.post(f"https://telegram.org{token}/sendMessage", timeout=30,
-                          json={"chat_id": chat, "text": text})
+        r = requests.post(url, timeout=30, json={"chat_id": chat, "text": text})
     except requests.RequestException:
         raise RuntimeError("Could not reach Telegram") from None
     if not r.ok:
@@ -491,3 +490,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
