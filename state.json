@@ -1,23 +1,23 @@
 {
  "XAU/USD|5min": {
-  "pos": 0,
-  "entry": 3653.95146,
-  "sl": 3653.95146,
-  "risk": 6.181583772090562,
-  "tp1": 3660.133043772091,
-  "tp2": 3663.223835658136,
-  "tp3": 3669.4054194302266,
-  "hits": 1,
-  "banked": 0.3333333333333333,
-  "entry_time": 1798099200,
+  "pos": 1,
+  "entry": 3639.80091,
+  "sl": 3639.100408289823,
+  "risk": 0.7005017101769226,
+  "tp1": 3640.501411710177,
+  "tp2": 3640.8516625652655,
+  "tp3": 3641.552164275442,
+  "hits": 0,
+  "banked": 0.0,
+  "entry_time": 1798199100,
   "armed": 0,
   "arm_time": 1797938400,
   "re_used": false,
-  "last_sig": 0,
+  "last_sig": 1,
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798197300
+  "last_time": 1798199700
  },
  "XAU/USD|15min": {
   "pos": 0,
@@ -37,7 +37,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798196400
+  "last_time": 1798199100
  },
  "BTC/USD|5min": {
   "pos": 0,
@@ -57,7 +57,7 @@
   "trades": 2,
   "wins": 1,
   "net_r": 0.8149528477685161,
-  "last_time": 1798197300
+  "last_time": 1798199700
  },
  "BTC/USD|15min": {
   "pos": 0,
@@ -77,7 +77,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798196400
+  "last_time": 1798199100
  },
  "EUR/USD|5min": {
   "pos": 0,
@@ -257,7 +257,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798197300
+  "last_time": 1798199700
  },
  "AUD/USD|15min": {
   "pos": 0,
@@ -277,7 +277,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798196400
+  "last_time": 1798199100
  },
  "USD/CAD|5min": {
   "pos": 0,
@@ -297,7 +297,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798196400
+  "last_time": 1798199700
  },
  "USD/CAD|15min": {
   "pos": 0,
@@ -317,7 +317,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798196400
+  "last_time": 1798199100
  },
  "NZD/USD|5min": {
   "pos": 0,
@@ -337,7 +337,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798197300
+  "last_time": 1798199700
  },
  "NZD/USD|15min": {
   "pos": 0,
@@ -357,7 +357,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798196400
+  "last_time": 1798199100
  },
  "GBP/JPY|5min": {
   "pos": 0,
