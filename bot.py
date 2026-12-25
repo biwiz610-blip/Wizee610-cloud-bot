@@ -410,3 +410,84 @@ def step(s, a, i, symbol, p):
         f"Entry: {fmt(c, symbol)}",
         f"SL: {fmt(s['sl'], symbol)}",
         f"TP1: {fmt(s['tp1'], symbol)}",
+
+            ev.append("\n".join([
+        f"{side}{' (re-entry)' if is_re else ''}  Score {score}/{6 if has_vol else 5}",
+        f"Entry: {fmt(c, symbol)}",
+        f"SL: {fmt(s['sl'], symbol)}",
+        f"TP1: {fmt(s['tp1'], symbol)}",
+        f"TP2: {fmt(s['tp2'], symbol)}",
+        f"TP3: {fmt(s['tp3'], symbol)}",
+        f"Lot size: {lot_text(symbol, c, risk)}",
+    ]))
+    return ev
+
+
+def run(df, state, symbol, interval, now):
+    """Process every closed candle not yet seen. Returns (messages, new_state)."""
+    p = PRESETS[interval]
+    df = df[df.index + pd.Timedelta(seconds=p["sec"]) <= now]
+    if len(df) < 300:
+        raise RuntimeError(f"Not enough candles for {symbol} {interval}: {len(df)}")
+    a = analyse(df, p, is_crypto(symbol))
+    first = state is None
+    s = dict(NEW_TRADE, **(state or {}))
+    start = 60 if first else int(np.searchsorted(a["time"], s["last_time"], side="right"))
+    messages = []
+    for i in range(max(start, 1), len(df)):
+        ev = step(s, a, i, symbol, p)
+        s["last_time"] = int(a["time"][i])
+        if ev and not first:
+            closed = pd.Timestamp(int(a["time"][i]) + p["sec"], unit="s", tz="UTC")
+            head = f"⏱ [{p['tag']}] {symbol}\nCandle closed {closed.tz_convert('Africa/Lagos'):%d %b %H:%M} Lagos"
+            if now - closed > pd.Timedelta(seconds=2 * p["sec"]):
+                head += "\n⚠️ LATE ALERT. Do not chase the entry"
+            messages.append(head + "\n" + "\n".join(ev))
+    if first:
+        s.update(pos=0, armed=0, trades=0, wins=0, net_r=0.0)
+        messages.append(f"✅ Wizee610 bot is watching [{p['tag']}] {symbol}")
+    return messages, s
+
+
+# ---------- telegram and state ----------
+def send(text):
+    token, chat = os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"]
+    try:
+        r = requests.post(f"https://telegram.org{token}/sendMessage", timeout=30,
+                          json={"chat_id": chat, "text": text})
+    except requests.RequestException:
+        raise RuntimeError("Could not reach Telegram") from None
+    if not r.ok:
+        raise RuntimeError(f"Telegram error {r.status_code}: {r.json().get('description')}")
+
+
+def main():
+    if os.getenv("SEND_TEST") == "true":
+        send("Test from your Wizee610 bot. Telegram is connected.")
+    states = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
+    failed = False
+    for symbol in SYMBOLS:
+        for interval, p in PRESETS.items():
+            key = f"{symbol}|{interval}"
+            now = pd.Timestamp.now(tz="UTC")
+            old = states.get(key)
+            if old and now.timestamp() < old["last_time"] + 2 * p["sec"]:
+                continue
+            if old and not is_crypto(symbol) and market_closed(now - pd.Timedelta(minutes=30)):
+                continue
+            try:
+                messages, new = run(fetch(symbol, interval), old, symbol, interval, now)
+                for m in messages[-10:]:
+                    send(m)
+                states[key] = new
+                STATE_FILE.write_text(json.dumps(states, indent=1))
+                print(f"{key}: ok, {len(messages)} message(s)")
+            except Exception as err:
+                failed = True
+                print(f"{key}: {type(err).__name__}: {err}")
+    if failed:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
