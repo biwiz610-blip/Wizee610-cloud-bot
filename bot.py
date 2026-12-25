@@ -58,8 +58,8 @@ def market_closed(now):
 
 
 # ---------- data ----------
-def fetch_twelvedata(symbol, interval):
-        url = "https://api." + "twelvedata" + ".com/time_series"
+def fetch_twelvedata(symbol, interval): 
+url = "https://api." + "twelvedata" + ".com/time_series"
     try:
         r = requests.get(url, timeout=30, params=dict(
             symbol=symbol, interval=interval, outputsize=5000, order="ASC",
