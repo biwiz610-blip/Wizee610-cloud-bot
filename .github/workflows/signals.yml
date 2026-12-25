@@ -1,52 +1,11 @@
-name: Wizee610 signals
-
-on:
-  schedule:
-    - cron: "2-57/5 * * * *"   # every 5 minutes, just after each candle closes
-  workflow_dispatch:
-    inputs:
-      send_test:
-        description: "Send a Telegram test message"
-        type: boolean
-        default: false
-
-permissions:
-  contents: write
-
-concurrency:
-  group: wizee610
-  cancel-in-progress: false
-
-jobs:
-  run:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install -r requirements.txt
-      - run: python bot.py
-        env:
-          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          SEND_TEST: ${{ inputs.send_test }}
-          SYMBOLS: "XAU/USD,BTC/USD,EUR/USD,GBP/USD,USD/JPY,USD/CHF,AUD/USD,USD/CAD,NZD/USD,GBP/JPY"
-          MODE: "Trend flip"
-          BALANCE: "700"
-          RISK_PCT: "2.0"
-          COST: "XAU/USD:0.25,BTC/USD:15.0,EUR/USD:0.0001,GBP/USD:0.00015,USD/JPY:0.015,USD/CHF:0.00015,AUD/USD:0.00015,USD/CAD:0.00015,NZD/USD:0.0002,GBP/JPY:0.025"
       - name: Save trade state
         if: always()
         run: |
-          [ -f state.json ] || exit 0
+          [ -f state.json ] || [ -f journal.csv ] || exit 0
           git config user.name "wizee610-bot"
           git config user.email "41898282+github-actions[bot]@https://github.com"
-          git add state.json
+          git add -f state.json journal.csv 2>/dev/null || git add state.json
           git diff --cached --quiet && exit 0
-          git commit -m "Update trade state [skip ci]"
+          git commit -m "Update trade state and journal [skip ci]"
           git pull --rebase
           git push
