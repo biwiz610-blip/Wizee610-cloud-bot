@@ -17,7 +17,7 @@
   "trades": 1,
   "wins": 0,
   "net_r": -1.3568870658957544,
-  "last_time": 1798202700
+  "last_time": 1798205700
  },
  "XAU/USD|15min": {
   "pos": 0,
@@ -37,7 +37,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798201800
+  "last_time": 1798204500
  },
  "BTC/USD|5min": {
   "pos": 0,
@@ -57,7 +57,7 @@
   "trades": 2,
   "wins": 1,
   "net_r": 0.8149528477685161,
-  "last_time": 1798202700
+  "last_time": 1798205700
  },
  "BTC/USD|15min": {
   "pos": 0,
@@ -73,11 +73,11 @@
   "armed": 0,
   "arm_time": 1797724800,
   "re_used": false,
-  "last_sig": 1,
+  "last_sig": 0,
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798201800
+  "last_time": 1798204500
  },
  "EUR/USD|5min": {
   "pos": 0,
@@ -257,7 +257,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798201800
+  "last_time": 1798205400
  },
  "AUD/USD|15min": {
   "pos": 0,
@@ -277,7 +277,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798201800
+  "last_time": 1798204500
  },
  "USD/CAD|5min": {
   "pos": 0,
@@ -297,7 +297,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798200000
+  "last_time": 1798203600
  },
  "USD/CAD|15min": {
   "pos": 0,
@@ -317,7 +317,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798200000
+  "last_time": 1798203600
  },
  "NZD/USD|5min": {
   "pos": 0,
