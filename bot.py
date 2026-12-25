@@ -59,15 +59,15 @@ def market_closed(now):
 
 # ---------- data ----------
 def fetch_twelvedata(symbol, interval):
-    url = "https://api." + "twelvedata" + ".com/time_series"
+        url = "https://api." + "twelvedata" + ".com/time_series"
     try:
         r = requests.get(url, timeout=30, params=dict(
             symbol=symbol, interval=interval, outputsize=5000, order="ASC",
             timezone="UTC", apikey=os.environ["TWELVEDATA_API_KEY"]))
         data = r.json()
-
     except requests.RequestException:
         raise RuntimeError(f"Could not reach Twelve Data for {symbol}") from None
+
     if "values" not in data:
         raise RuntimeError(f"Data error for {symbol}: {data.get('message', r.status_code)}")
     df = pd.DataFrame(data["values"])
