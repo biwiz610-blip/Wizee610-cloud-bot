@@ -17,7 +17,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798186500
+  "last_time": 1798189500
  },
  "XAU/USD|15min": {
   "pos": 0,
@@ -37,7 +37,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798185600
+  "last_time": 1798188300
  },
  "BTC/USD|5min": {
   "pos": 1,
@@ -57,7 +57,7 @@
   "trades": 1,
   "wins": 0,
   "net_r": -0.8144649876621893,
-  "last_time": 1798186500
+  "last_time": 1798189500
  },
  "BTC/USD|15min": {
   "pos": 0,
@@ -77,7 +77,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798185600
+  "last_time": 1798188300
  },
  "EUR/USD|5min": {
   "pos": 0,
@@ -180,24 +180,24 @@
   "last_time": 1798186500
  },
  "USD/JPY|15min": {
-  "pos": 0,
-  "entry": 161.9080047607422,
-  "sl": 161.9741270067426,
-  "risk": 0.06612224600041827,
-  "tp1": 161.84188251474177,
-  "tp2": 161.80882139174156,
-  "tp3": 161.74269914574114,
+  "pos": -1,
+  "entry": 161.8000030517578,
+  "sl": 161.91287074448726,
+  "risk": 0.11286769272945207,
+  "tp1": 161.68713535902836,
+  "tp2": 161.63070151266362,
+  "tp3": 161.5178338199342,
   "hits": 0,
   "banked": 0.0,
-  "entry_time": 1798122600,
+  "entry_time": 1798186500,
   "armed": 0,
   "arm_time": 1797932700,
   "re_used": false,
-  "last_sig": 0,
+  "last_sig": -1,
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798185600
+  "last_time": 1798186500
  },
  "USD/CHF|5min": {
   "pos": 0,
@@ -257,7 +257,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798186500
+  "last_time": 1798189500
  },
  "AUD/USD|15min": {
   "pos": 0,
@@ -277,7 +277,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798185600
+  "last_time": 1798188300
  },
  "USD/CAD|5min": {
   "pos": 0,
@@ -297,7 +297,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798186200
+  "last_time": 1798189200
  },
  "USD/CAD|15min": {
   "pos": 0,
@@ -337,7 +337,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798186500
+  "last_time": 1798187400
  },
  "NZD/USD|15min": {
   "pos": 0,
@@ -357,7 +357,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798185600
+  "last_time": 1798187400
  },
  "GBP/JPY|5min": {
   "pos": 0,
@@ -377,7 +377,7 @@
   "trades": 1,
   "wins": 0,
   "net_r": -1.225588286199189,
-  "last_time": 1798186500
+  "last_time": 1798187100
  },
  "GBP/JPY|15min": {
   "pos": 0,
@@ -397,6 +397,6 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798185600
+  "last_time": 1798186500
  }
 }
