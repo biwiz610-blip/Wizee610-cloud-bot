@@ -50,14 +50,14 @@
   "hits": 0,
   "banked": 0.0,
   "entry_time": 1798321800,
-  "armed": -1,
+  "armed": 0,
   "arm_time": 1798322400,
   "re_used": false,
-  "last_sig": -1,
+  "last_sig": 0,
   "trades": 6,
   "wins": 2,
   "net_r": -1.0524239526070722,
-  "last_time": 1798326000
+  "last_time": 1798326300
  },
  "BTC/USD|15min": {
   "pos": 0,
