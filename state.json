@@ -57,10 +57,10 @@
   "trades": 7,
   "wins": 2,
   "net_r": -2.134811668223943,
-  "last_time": 1798378500
+  "last_time": 1798378800
  },
  "BTC/USD|15min": {
-  "pos": 1,
+  "pos": 0,
   "entry": 49800.0,
   "sl": 49592.740693681604,
   "risk": 207.25930631839583,
@@ -72,12 +72,12 @@
   "entry_time": 1798374600,
   "armed": 0,
   "arm_time": 1798370100,
-  "re_used": true,
-  "last_sig": 1,
-  "trades": 3,
+  "re_used": false,
+  "last_sig": 0,
+  "trades": 4,
   "wins": 3,
-  "net_r": 2.847770026190667,
-  "last_time": 1798377300
+  "net_r": 1.775396918963546,
+  "last_time": 1798378200
  },
  "EUR/USD|5min": {
   "pos": 0,
