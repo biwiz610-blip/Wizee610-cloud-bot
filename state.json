@@ -57,7 +57,7 @@
   "trades": 7,
   "wins": 2,
   "net_r": -2.134811668223943,
-  "last_time": 1798394400
+  "last_time": 1798394700
  },
  "BTC/USD|15min": {
   "pos": 1,
@@ -400,7 +400,7 @@
   "last_time": 1798236000
  },
  "_meta": {
-  "update_id": 433349888,
+  "update_id": 433349889,
   "last_daily": "2026-12-27",
   "last_weekly": ""
  }
