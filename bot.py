@@ -485,7 +485,7 @@ def handle_commands_and_recaps(states):
                 est_bal = BALANCE + net_r * BALANCE * RISK_PCT / 100.0
                 send(f"📊 Wizee610 15M Live Stats\nTrades: {trades} ({wins}W / {trades - wins}L)\n"
                      f"Win Rate: {wr:.1f}%\nNet R: {net_r:+.2f}R\nEst. Balance: ${est_bal:.2f}")
-            elif txt.startswith("/open"):
+         
 
             elif txt.startswith("/open"):
                 active = [f"• {k} {'BUY' if v['pos'] == 1 else 'SELL'} @ {v['entry']}"
