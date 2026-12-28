@@ -486,3 +486,59 @@ def handle_commands_and_recaps(states):
                 send(f"📊 Wizee610 15M Live Stats\nTrades: {trades} ({wins}W / {trades - wins}L)\n"
                      f"Win Rate: {wr:.1f}%\nNet R: {net_r:+.2f}R\nEst. Balance: ${est_bal:.2f}")
             elif txt.startswith("/open"):
+
+            elif txt.startswith("/open"):
+                active = [f"• {k} {'BUY' if v['pos'] == 1 else 'SELL'} @ {v['entry']}"
+                          for k, v in states.items() if k != "_meta" and isinstance(v, dict) and v.get("pos")]
+                send("📌 Open Positions:\n" + ("\n".join(active) if active else "None right now."))
+    except Exception:
+        pass
+
+    lagos = pd.Timestamp.now(tz="Africa/Lagos")
+    today_str = lagos.strftime("%Y-%m-%d")
+    if lagos.hour == 20 and meta.get("last_daily") != today_str and JOURNAL_FILE.exists():
+        meta["last_daily"] = today_str
+        df_j = pd.read_csv(JOURNAL_FILE)
+        day_df = df_j[df_j["closed_lagos"].str.startswith(today_str)]
+        if not day_df.empty:
+            w = int((day_df["net_r"] > 0).sum())
+            send(f"📅 Daily Journal Recap ({today_str})\nClosed: {len(day_df)} ({w}W / {len(day_df) - w}L)\n"
+                 f"Net R: {day_df['net_r'].sum():+.2f}R | P&L: ${day_df['pnl_usd'].sum():+.2f}")
+        if lagos.weekday() == 4 and meta.get("last_weekly") != today_str:
+            meta["last_weekly"] = today_str
+            week_df = df_j.tail(50)
+            w = int((week_df["net_r"] > 0).sum())
+            send(f"🗓 Weekly Recap\nRecent Closed: {len(week_df)} ({w}W / {len(week_df) - w}L)\n"
+                 f"Net R: {week_df['net_r'].sum():+.2f}R | P&L: ${week_df['pnl_usd'].sum():+.2f}")
+
+
+def main():
+    if os.getenv("SEND_TEST") == "true":
+        send("Test from your Wizee610 15M bot. Telegram is connected.")
+    states = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
+    failed = False
+    for symbol in SYMBOLS:
+        now = pd.Timestamp.now(tz="UTC")
+        old = states.get(symbol)
+        if old and now.timestamp() < old["last_time"] + 2 * BAR_SEC:
+            continue
+        if old and not is_crypto(symbol) and market_closed(now - pd.Timedelta(minutes=30)):
+            continue
+        try:
+            messages, new = run(fetch(symbol), old, symbol, now)
+            for m in messages[-10:]:
+                send(m)
+            states[symbol] = new
+            STATE_FILE.write_text(json.dumps(states, indent=1))
+            print(f"{symbol} [15M]: ok, {len(messages)} message(s)")
+        except Exception as err:
+            failed = True
+            print(f"{symbol} [15M]: {type(err).__name__}: {err}")
+    handle_commands_and_recaps(states)
+    STATE_FILE.write_text(json.dumps(states, indent=1))
+    if failed:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
