@@ -14,7 +14,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798764300
+  "last_time": 1798765200
  },
  "BTC/USD": {
   "pos": 0,
@@ -31,7 +31,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798764300
+  "last_time": 1798765200
  },
  "EUR/USD": {
   "pos": 0,
@@ -116,7 +116,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798763400
+  "last_time": 1798765200
  },
  "USD/CAD": {
   "pos": 0,
@@ -133,7 +133,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798761600
+  "last_time": 1798765200
  },
  "NZD/USD": {
   "pos": 0,
@@ -150,7 +150,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798763400
+  "last_time": 1798765200
  },
  "GBP/JPY": {
   "pos": 0,
