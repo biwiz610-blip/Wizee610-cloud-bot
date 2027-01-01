@@ -14,7 +14,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798784100
+  "last_time": 1798785000
  },
  "BTC/USD": {
   "pos": 0,
@@ -31,7 +31,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798784100
+  "last_time": 1798785000
  },
  "EUR/USD": {
   "pos": 0,
@@ -82,7 +82,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798784100
+  "last_time": 1798785000
  },
  "USD/CHF": {
   "pos": 0,
@@ -167,7 +167,7 @@
   "trades": 0,
   "wins": 0,
   "net_r": 0.0,
-  "last_time": 1798784100
+  "last_time": 1798785000
  },
  "_meta": {
   "update_id": 433349891,
